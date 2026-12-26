@@ -95,4 +95,17 @@ describe("SecureChain", function () {
     expect(recordedEvent.eventHash).to.equal(eventHash);
     expect(recordedEvent.actor).to.equal(actor.address);
   });
+
+  it("Should reject events from unauthorized users", async function () {
+    await contract.connect(manufacturer).registerProduct(productId, metadataHash);
+    await expect(
+      contract.connect(consumer).addSupplyEvent(productId, eventHash)
+    ).to.revert(ethers);
+  });
+
+  it("Should reject events for unknown products", async function () {
+    await expect(
+      contract.connect(actor).addSupplyEvent(productId, eventHash)
+    ).to.revert(ethers);
+  });
 });

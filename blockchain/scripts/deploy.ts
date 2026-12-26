@@ -1,8 +1,9 @@
 
-import { network } from "hardhat";
+import { writeFileSync } from "node:fs";
+import { artifacts, network } from "hardhat";
 
 async function main() {
-  const { ethers } = await network.connect();
+  const { ethers, networkName } = await network.connect();
 
   const [admin] = await ethers.getSigners();
 
@@ -16,7 +17,13 @@ async function main() {
   await contract.waitForDeployment();
 
   console.log("SecureChain deployed successfully!");
-  console.log("Contract address:", await contract.getAddress());
+  const contractAddress = await contract.getAddress();
+  console.log("Contract address:", contractAddress);
+
+  const { abi } = await artifacts.readArtifact("SecureChain");
+  writeFileSync("../backend/app/SecureChain.abi.json", JSON.stringify(abi, null, 2));
+  writeFileSync("deployment.json",
+    JSON.stringify({ network: networkName, contractAddress }, null, 2));
 }
 
 main().catch((error) => {

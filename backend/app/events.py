@@ -6,7 +6,7 @@ from app.database import get_db
 from app.models import Product, SupplyEvent, User
 from app.schemas import SupplyEventCreate, SupplyEventResponse
 from app.auth import require_role
-from app.blockchain_service import record_event
+from app.blockchain_service import BlockchainError, record_event
 
 router = APIRouter(prefix="/products", tags=["Supply Chain Events"])
 
@@ -37,16 +37,16 @@ def add_event(
 
     db.add(new_event)
     db.flush()
+    db.refresh(new_event)  # loads created_at, which is part of the hash
 
-    event_data = f"{event.event_type}|{event.location}|{event.description}"
+    try:
+        chain = record_event(new_event)
+    except BlockchainError as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail=str(exc))
 
-    blockchain_result = record_event(
-        str(product.id),
-        event_data
-    )
-
-    new_event.blockchain_tx = blockchain_result["transaction_hash"]
-    new_event.event_hash = blockchain_result["event_hash"]
+    new_event.blockchain_tx = chain["transaction_hash"]
+    new_event.event_hash = chain["event_hash"]
 
     db.commit()
     db.refresh(new_event)

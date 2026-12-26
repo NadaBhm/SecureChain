@@ -6,12 +6,22 @@ from app.database import get_db
 from app.models import Product, User
 from app.schemas import ProductCreate, ProductResponse
 from app.auth import require_role
-from app.blockchain_service import register_product
-from app.blockchain_service import verify_product
+from app.blockchain_service import BlockchainError, register_product, verify_product
+from uuid import UUID
 from fastapi.responses import StreamingResponse
 from app.qr_service import generate_product_qr
 
 router = APIRouter(prefix="/products", tags=["Products"])
+
+
+def find_product(db: Session, product_id: str) -> Product:
+    try:
+        product = db.get(Product, UUID(product_id))
+    except ValueError:
+        product = None
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return product
 
 
 # Register a new product
@@ -28,18 +38,18 @@ def create_product(
     )
 
     db.add(new_product)
+    db.flush()  # assigns the ID without saving yet
+
+    try:
+        chain = register_product(new_product)
+    except BlockchainError as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail=str(exc))
+
+    new_product.blockchain_tx = chain["transaction_hash"]
+    new_product.product_hash = chain["product_hash"]
     db.commit()
     db.refresh(new_product)
-
-    # Simulate blockchain registration
-    blockchain_result = register_product(str(new_product.id))
-
-    new_product.blockchain_tx = blockchain_result["transaction_hash"]
-    new_product.product_hash = blockchain_result["product_hash"]
-
-    db.commit()
-    db.refresh(new_product)
-
     return new_product
 
 
@@ -61,40 +71,12 @@ def get_product(product_id: str, db: Session = Depends(get_db)):
 
     return product
 
-# Verify product authenticity
+# Check database records against the blockchain
 @router.get("/{product_id}/verify")
-def verify_product_authenticity(
-    product_id: str,
-    db: Session = Depends(get_db)
-):
-    product = db.query(Product).filter(
-        Product.id == product_id
-    ).first()
-
-    if not product:
-        raise HTTPException(status_code=404, detail="Product not found")
-
-    if not product.product_hash:
-        raise HTTPException(
-            status_code=400,
-            detail="Product has no blockchain record"
-        )
-
-    result = verify_product(
-        str(product.id),
-        product.product_hash
-    )
-
-    return {
-        "product_id": str(product.id),
-        "product_name": product.name,
-        "verified": result["verified"],
-        "message": (
-            "Product is authentic"
-            if result["verified"]
-            else "Product verification failed"
-        )
-    }
+def verify_product_authenticity(product_id: str, db: Session = Depends(get_db)):
+    product = find_product(db, product_id)
+    return {"product_id": str(product.id), "product_name": product.name,
+            **verify_product(product, product.events)}
 
 # Generate a QR code for a product
 @router.get("/{product_id}/qr")
