@@ -232,5 +232,4 @@ because the record matches its on-chain hash again.
 - Restarting the local chain erases it: register new products afterwards.
 
 ## Team
-Person 1: smart contract, blockchain integration, verification, PDF report.
-Person 2: database, API, authentication, mobile app, QR, assistant.
+Project carried out by **Nada Bouhachem** and **Farah Ben Rejab**
